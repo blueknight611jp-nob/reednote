@@ -3,7 +3,6 @@ import 'dart:html' as html;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models.dart';
-import '../utils/helpers.dart';
 import '../utils/reed_id_utils.dart';
 import '../utils/dismantle_helper.dart';
 

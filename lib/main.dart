@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'pages/adjustment_work_page.dart';
 import 'pages/stock_management_page.dart';
+import 'utils/reed_id_utils.dart';
 
 void main() {
   runApp(const ReedNoteApp());
@@ -32,9 +33,17 @@ class ReedNoteApp extends StatelessWidget {
 class MainRootPage extends StatefulWidget {
   const MainRootPage({super.key});
 
+  static _MainRootPageState? _activeState;
+
   static void switchPage(BuildContext context, int index) {
-    final state = context.findAncestorStateOfType<_MainRootPageState>();
+    final state = context.findAncestorStateOfType<_MainRootPageState>() ?? _activeState;
     state?.setPage(index);
+  }
+
+  /// 素材ストック管理の指定タブへジャンプし、対象IDをハイライトする
+  static void jumpToStockTab(BuildContext context, int tabIndex, String targetId) {
+    final state = context.findAncestorStateOfType<_MainRootPageState>() ?? _activeState;
+    state?.jumpToStockTab(tabIndex, targetId);
   }
 
   @override
@@ -43,10 +52,36 @@ class MainRootPage extends StatefulWidget {
 
 class _MainRootPageState extends State<MainRootPage> {
   int _currentIndex = 0; // 0: 削り・調整 (メイン), 1: 素材ストック管理
+  final GlobalKey<MainStockNavigationPageState> _stockNavigationKey =
+      GlobalKey<MainStockNavigationPageState>();
+
+  @override
+  void initState() {
+    super.initState();
+    MainRootPage._activeState = this;
+    ReedIdUtils.onNavigateToStock = MainRootPage.jumpToStockTab;
+  }
+
+  @override
+  void dispose() {
+    if (MainRootPage._activeState == this) {
+      MainRootPage._activeState = null;
+    }
+    super.dispose();
+  }
 
   void setPage(int index) {
     setState(() {
       _currentIndex = index;
+    });
+  }
+
+  void jumpToStockTab(int tabIndex, String targetId) {
+    setState(() {
+      _currentIndex = 1; // 2. 素材ストック管理タブに切り替え
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _stockNavigationKey.currentState?.jumpAndHighlight(tabIndex, targetId);
     });
   }
 
@@ -55,9 +90,9 @@ class _MainRootPageState extends State<MainRootPage> {
     return Scaffold(
       body: IndexedStack(
         index: _currentIndex,
-        children: const [
-          AdjustmentWorkPage(),
-          MainStockNavigationPage(),
+        children: [
+          const AdjustmentWorkPage(),
+          MainStockNavigationPage(key: _stockNavigationKey),
         ],
       ),
       bottomNavigationBar: NavigationBar(

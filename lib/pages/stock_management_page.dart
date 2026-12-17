@@ -8,16 +8,17 @@ import '../dialogs.dart';
 import '../utils/helpers.dart';
 import '../utils/reed_id_utils.dart';
 import '../utils/search_query_parser.dart';
+import '../widgets/scoped_search_bar.dart';
 import '../main.dart'; // MainRootPage.switchPage 呼び出し用
 
 class MainStockNavigationPage extends StatefulWidget {
   const MainStockNavigationPage({super.key});
 
   @override
-  State<MainStockNavigationPage> createState() => _MainStockNavigationPageState();
+  State<MainStockNavigationPage> createState() => MainStockNavigationPageState();
 }
 
-class _MainStockNavigationPageState extends State<MainStockNavigationPage>
+class MainStockNavigationPageState extends State<MainStockNavigationPage>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
   bool _showOnlyInStock = true;
@@ -34,9 +35,25 @@ class _MainStockNavigationPageState extends State<MainStockNavigationPage>
   String? _highlightedId; // 現在ハイライトされているアイテムのID
   Timer? _highlightTimer;   // ハイライトを消すためのタイマー
 
-  // 検索
+  // タブごとの検索状態（0:丸材, 1:半カマボコ, 2:カマボコ, 3:舟形, 4:チューブ, 5:糸巻き）
   final TextEditingController _searchController = TextEditingController();
-  String _searchQuery = '';
+  final Map<int, String> _tabSearchQueries = {
+    0: '',
+    1: '',
+    2: '',
+    3: '',
+    4: '',
+    5: '',
+  };
+
+  final Map<int, List<String>> _tabPresetWords = {
+    0: ['Rigotti', 'Gonzalez', 'Chiarugi', '2506', '2601', 'AND', 'OR'],
+    1: ['Rigotti', 'Gonzalez', 'Chiarugi', '2506', 'AND', 'OR'],
+    2: ['Rigotti', 'Gonzalez', 'Chiarugi', 'H39', 'H69', 'AND', 'OR'],
+    3: ['H39', 'H69', 'Rigotti', 'Gonzalez', 'Chiarugi', 'AND', 'OR'],
+    4: ['Chiarugi', 'Guercio', 'Rigotti', '46', '47', 'AND', 'OR'],
+    5: ['Chiarugi', 'Guercio', 'H39', 'H69', 'Rigotti', 'AND', 'OR'],
+  };
 
   String _tubeSortOrder = 'cane_id';
   String _splitSortOrder = 'cane_id';
@@ -70,7 +87,17 @@ class _MainStockNavigationPageState extends State<MainStockNavigationPage>
   void initState() {
     super.initState();
     _tabController = TabController(length: 6, vsync: this);
-    _tabController.addListener(() => setState(() {}));
+    _tabController.addListener(() {
+      final q = _tabSearchQueries[_tabController.index] ?? '';
+      if (_searchController.text != q) {
+        _searchController.text = q;
+        _searchController.selection = TextSelection.fromPosition(
+          TextPosition(offset: _searchController.text.length),
+        );
+      }
+      setState(() {});
+    });
+    _loadSearchState();
     _loadData();
   }
 
@@ -86,6 +113,42 @@ class _MainStockNavigationPageState extends State<MainStockNavigationPage>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _loadWorkingReedIds();
+  }
+
+  Future<void> _loadSearchState() async {
+    final prefs = await SharedPreferences.getInstance();
+    for (int i = 0; i < 6; i++) {
+      final savedQuery = prefs.getString('stock_search_query_tab_$i');
+      if (savedQuery != null) {
+        _tabSearchQueries[i] = savedQuery;
+      }
+      final savedPresets = prefs.getStringList('stock_search_presets_tab_$i');
+      if (savedPresets != null && savedPresets.isNotEmpty) {
+        _tabPresetWords[i] = savedPresets;
+      }
+    }
+    if (mounted) {
+      final currentQ = _tabSearchQueries[_tabController.index] ?? '';
+      _searchController.text = currentQ;
+      _searchController.selection = TextSelection.fromPosition(
+        TextPosition(offset: _searchController.text.length),
+      );
+      setState(() {});
+    }
+  }
+
+  void _updateTabSearchQuery(int tabIndex, String val) {
+    setState(() => _tabSearchQueries[tabIndex] = val);
+    SharedPreferences.getInstance().then((prefs) {
+      prefs.setString('stock_search_query_tab_$tabIndex', val);
+    });
+  }
+
+  void _saveTabSearchPresets(int tabIndex) {
+    final words = _tabPresetWords[tabIndex] ?? const <String>[];
+    SharedPreferences.getInstance().then((prefs) {
+      prefs.setStringList('stock_search_presets_tab_$tabIndex', words);
+    });
   }
 
   Future<void> _loadWorkingReedIds() async {
@@ -161,10 +224,11 @@ class _MainStockNavigationPageState extends State<MainStockNavigationPage>
     await prefs.setString('tied_stocks', jsonEncode(_tiedStocks.map((e) => e.toJson()).toList()));
   }
 
-  void _jumpAndHighlight(int tabIndex, String targetId) {
+  void jumpAndHighlight(int tabIndex, String targetId) {
     _highlightTimer?.cancel();
     setState(() {
       _highlightedId = targetId;
+      _showOnlyInStock = false; // 加工元素材が残数0でも表示されるよう「すべて表示」に切り替え
       _tabController.animateTo(tabIndex);
     });
 
@@ -257,7 +321,6 @@ class _MainStockNavigationPageState extends State<MainStockNavigationPage>
       final newWorkReed = WorkReed(
         id: tied.id,
         stapleId: tied.stapleId,
-        // ★ TiedStockが持つ正確なケーン側のコードとタイトルを確実に渡す
         shapedCode: tied.shapedCode,
         shapedTitle: tied.shapedTitle,
         tiedDate: tied.tiedDate,
@@ -534,6 +597,10 @@ class _MainStockNavigationPageState extends State<MainStockNavigationPage>
   Widget build(BuildContext context) {
     if (_isLoading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
 
+    final int currentTabIdx = _tabController.index;
+    final String currentQuery = _tabSearchQueries[currentTabIdx] ?? '';
+    final List<String> currentPresets = _tabPresetWords[currentTabIdx] ?? const <String>[];
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('ReedNote - 素材ストック管理'),
@@ -548,39 +615,33 @@ class _MainStockNavigationPageState extends State<MainStockNavigationPage>
           ),
         ],
         bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(96),
+          preferredSize: const Size.fromHeight(134),
           child: Column(
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-                child: TextField(
+                child: ScopedSearchBar(
                   controller: _searchController,
-                  decoration: InputDecoration(
-                    hintText: '検索 (AND / OR / NOT 使用可。例: Rigotti AND 2506)',
-                    prefixIcon: const Icon(Icons.search, size: 20),
-                    suffixIcon: _searchQuery.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(Icons.clear, size: 18),
-                            tooltip: '検索をクリア',
-                            onPressed: () {
-                              _searchController.clear();
-                              setState(() => _searchQuery = '');
-                            },
-                          )
-                        : Tooltip(
-                            message: SearchQueryParser.helpText,
-                            child: const Icon(Icons.help_outline, size: 18, color: Colors.black38),
-                          ),
-                    filled: true,
-                    fillColor: Colors.white,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(24),
-                      borderSide: BorderSide.none,
-                    ),
-                    isDense: true,
-                  ),
-                  onChanged: (val) => setState(() => _searchQuery = val),
+                  query: currentQuery,
+                  hintText: '検索 (AND / OR / NOT 使用可。例: Rigotti AND 2506)',
+                  presetWords: currentPresets,
+                  borderRadius: BorderRadius.circular(24),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  onQueryChanged: (val) => _updateTabSearchQuery(currentTabIdx, val),
+                  onAddPresetWord: (word) {
+                    final list = _tabPresetWords[currentTabIdx] ?? <String>[];
+                    if (!list.contains(word)) {
+                      setState(() => _tabPresetWords[currentTabIdx] = [...list, word]);
+                      _saveTabSearchPresets(currentTabIdx);
+                    }
+                  },
+                  onRemovePresetWord: (word) {
+                    final list = _tabPresetWords[currentTabIdx] ?? <String>[];
+                    setState(() {
+                      _tabPresetWords[currentTabIdx] = list.where((w) => w != word).toList();
+                    });
+                    _saveTabSearchPresets(currentTabIdx);
+                  },
                 ),
               ),
               TabBar(
@@ -664,7 +725,7 @@ class _MainStockNavigationPageState extends State<MainStockNavigationPage>
                         context,
                         fullId,
                         _tabController,
-                        onJumpAndHighlight: _jumpAndHighlight,
+                        onJumpAndHighlight: jumpAndHighlight,
                       ),
                       Text(
                         ')',
@@ -739,6 +800,7 @@ class _MainStockNavigationPageState extends State<MainStockNavigationPage>
   }
 
   Widget _buildCaneStockTab<T>({
+    required int tabIndex,
     required List<T> items,
     required String Function(T) getCode,
     required String Function(T) getDisplayTitle,
@@ -758,12 +820,14 @@ class _MainStockNavigationPageState extends State<MainStockNavigationPage>
     required ValueChanged<String> onSortChanged,
     required void Function(List<T> list, String sortOrder) sortFunction,
   }) {
+    final String tabQuery = _tabSearchQueries[tabIndex] ?? '';
+
     List<T> filteredItems = _showOnlyInStock 
         ? items.where((e) => getCount(e) > 0).toList() 
         : List.from(items);
     
-    if (_searchQuery.trim().isNotEmpty) {
-      final matcher = SearchQueryParser.compile(_searchQuery);
+    if (tabQuery.trim().isNotEmpty) {
+      final matcher = SearchQueryParser.compile(tabQuery);
       filteredItems = filteredItems.where((e) => matcher(getSearchText(e))).toList();
     }
 
@@ -771,7 +835,7 @@ class _MainStockNavigationPageState extends State<MainStockNavigationPage>
 
     return Column(
       children: [
-        if (_searchQuery.trim().isNotEmpty)
+        if (tabQuery.trim().isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 6, 20, 0),
             child: Row(
@@ -805,7 +869,7 @@ class _MainStockNavigationPageState extends State<MainStockNavigationPage>
         Expanded(
           child: filteredItems.isEmpty
               ? Center(child: Text(
-                  _searchQuery.trim().isNotEmpty ? '「$_searchQuery」に一致するアイテムはありません' : emptyMessage,
+                  tabQuery.trim().isNotEmpty ? '「$tabQuery」に一致するアイテムはありません' : emptyMessage,
                 ))
               : ListView.builder(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 80),
@@ -848,6 +912,7 @@ class _MainStockNavigationPageState extends State<MainStockNavigationPage>
 
   Widget _buildTubeStockTab() {
     return _buildCaneStockTab<TubeStock>(
+      tabIndex: 0,
       items: _tubeStocks,
       getCode: (e) => e.code,
       getDisplayTitle: (e) => e.displayTitle,
@@ -905,6 +970,7 @@ class _MainStockNavigationPageState extends State<MainStockNavigationPage>
 
   Widget _buildSplitStockTab() {
     return _buildCaneStockTab<SplitCaneStock>(
+      tabIndex: 1,
       items: _splitStocks,
       getCode: (e) => e.id,
       getDisplayTitle: (e) => e.displayTitle,
@@ -960,6 +1026,7 @@ class _MainStockNavigationPageState extends State<MainStockNavigationPage>
 
   Widget _buildGougedStockTab() {
     return _buildCaneStockTab<GougedCaneStock>(
+      tabIndex: 2,
       items: _gougedStocks,
       getCode: (e) => e.code,
       getDisplayTitle: (e) => e.displayTitle,
@@ -1019,6 +1086,7 @@ class _MainStockNavigationPageState extends State<MainStockNavigationPage>
 
   Widget _buildShapedStockTab() {
     return _buildCaneStockTab<ShapedCaneStock>(
+      tabIndex: 3,
       items: _shapedStocks,
       getCode: (e) => e.code,
       getDisplayTitle: (e) => e.displayTitle,
@@ -1083,13 +1151,16 @@ class _MainStockNavigationPageState extends State<MainStockNavigationPage>
   }
 
   Widget _buildStapleStockTab() {
+    const int tabIndex = 4;
+    final String tabQuery = _tabSearchQueries[tabIndex] ?? '';
+
     List<StapleStock> items = List.from(stapleStocks);
     if (_showOnlyInStock) {
       items = items.where((e) => e.status == StapleStatus.unused).toList();
     }
 
-    if (_searchQuery.trim().isNotEmpty) {
-      final matcher = SearchQueryParser.compile(_searchQuery);
+    if (tabQuery.trim().isNotEmpty) {
+      final matcher = SearchQueryParser.compile(tabQuery);
       items = items.where((e) => matcher(e.searchText)).toList();
     }
 
@@ -1128,7 +1199,7 @@ class _MainStockNavigationPageState extends State<MainStockNavigationPage>
 
     return Column(
       children: [
-        if (_searchQuery.trim().isNotEmpty)
+        if (tabQuery.trim().isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 6, 20, 0),
             child: Row(
@@ -1168,14 +1239,22 @@ class _MainStockNavigationPageState extends State<MainStockNavigationPage>
         ),
         Expanded(
           child: items.isEmpty
-              ? const Center(child: Text('表示するチューブ(Hülse)ストックがありません'))
+              ? Center(child: Text(
+                  tabQuery.trim().isNotEmpty
+                      ? '「$tabQuery」に一致するチューブ(Hülse)ストックはありません'
+                      : '表示するチューブ(Hülse)ストックがありません',
+                ))
               : ListView.builder(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 80),
                   itemCount: items.length,
                   itemBuilder: (context, i) {
                     final item = items[i];
                     final bool isUnused = item.status == StapleStatus.unused;
-                    final bool isHighlighted = _highlightedId != null && item.id.contains(_highlightedId!);
+                    final bool isHighlighted = _highlightedId != null &&
+                        (item.id.contains(_highlightedId!) ||
+                         '${item.model}${item.length}${item.mark}'.replaceAll(' ', '').toLowerCase().contains(_highlightedId!.toLowerCase()) ||
+                         '${item.model}${item.mark}'.replaceAll(' ', '').toLowerCase().contains(_highlightedId!.toLowerCase()) ||
+                         item.searchText.toLowerCase().contains(_highlightedId!.toLowerCase()));
 
                     return Card(
                       margin: const EdgeInsets.only(bottom: 12),
@@ -1273,10 +1352,13 @@ class _MainStockNavigationPageState extends State<MainStockNavigationPage>
   }
 
   Widget _buildTiedStockTab() {
+    const int tabIndex = 5;
+    final String tabQuery = _tabSearchQueries[tabIndex] ?? '';
+
     List<TiedStock> sortedItems = List.from(_tiedStocks);
 
-    if (_searchQuery.trim().isNotEmpty) {
-      final matcher = SearchQueryParser.compile(_searchQuery);
+    if (tabQuery.trim().isNotEmpty) {
+      final matcher = SearchQueryParser.compile(tabQuery);
       sortedItems = sortedItems.where((item) {
         final staple = stapleStocks.firstWhere(
           (s) => s.id == item.stapleId,
@@ -1335,7 +1417,7 @@ class _MainStockNavigationPageState extends State<MainStockNavigationPage>
 
     return Column(
       children: [
-        if (_searchQuery.trim().isNotEmpty)
+        if (tabQuery.trim().isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 6, 20, 0),
             child: Row(
@@ -1378,7 +1460,7 @@ class _MainStockNavigationPageState extends State<MainStockNavigationPage>
         Expanded(
           child: sortedItems.isEmpty 
               ? Center(child: Text(
-                  _searchQuery.trim().isNotEmpty ? '「$_searchQuery」に一致するアイテムはありません' : '糸巻き(Tied)されたリードがありません',
+                  tabQuery.trim().isNotEmpty ? '「$tabQuery」に一致するアイテムはありません' : '糸巻き(Tied)されたリードがありません',
                 ))
               : ListView.builder(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 80),
@@ -1386,7 +1468,8 @@ class _MainStockNavigationPageState extends State<MainStockNavigationPage>
                   itemBuilder: (context, i) {
                     final item = sortedItems[i];
                     final bool isWorking = _workingReedIds.contains(item.id);
-                    final bool isHighlighted = _highlightedId != null && item.id.contains(_highlightedId!);
+                    final bool isHighlighted = _highlightedId != null &&
+                        (item.id.contains(_highlightedId!) || item.shapedCode.contains(_highlightedId!));
 
                     final staple = stapleStocks.firstWhere(
                       (s) => s.id == item.stapleId,
@@ -1487,7 +1570,7 @@ class _MainStockNavigationPageState extends State<MainStockNavigationPage>
                                   context,
                                   item.shapedCode,
                                   _tabController,
-                                  onJumpAndHighlight: _jumpAndHighlight,
+                                  onJumpAndHighlight: jumpAndHighlight,
                                 ),
                                 const Text(')', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.black54)),
                               ],

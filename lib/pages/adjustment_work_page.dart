@@ -7,6 +7,7 @@ import '../utils/helpers.dart';
 import '../utils/reed_id_utils.dart';
 import '../utils/dismantle_helper.dart';
 import '../utils/search_query_parser.dart';
+import '../widgets/scoped_search_bar.dart';
 import '../main.dart';
 import 'reed_detail_page.dart';
 
@@ -23,6 +24,9 @@ class AdjustmentWorkPage extends StatefulWidget {
 }
 
 class _AdjustmentWorkPageState extends State<AdjustmentWorkPage> {
+  static const String _prefSearchQueryKey = 'work_search_query';
+  static const String _prefSearchPresetsKey = 'work_search_presets';
+
   List<WorkReed> _workReeds = [];
   List<StapleStock> _stapleStocks = [];
 
@@ -33,6 +37,16 @@ class _AdjustmentWorkPageState extends State<AdjustmentWorkPage> {
 
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
+  List<String> _presetSearchWords = [
+    'Chiarugi',
+    'Guercio',
+    'H39',
+    'H69',
+    'Rigotti',
+    'Gonzalez',
+    'AND',
+    'OR',
+  ];
 
   @override
   void initState() {
@@ -42,6 +56,7 @@ class _AdjustmentWorkPageState extends State<AdjustmentWorkPage> {
         : 1;
     _selectedLevels = {initialLvl};
 
+    _loadSearchState();
     _loadWorkReeds();
   }
 
@@ -55,6 +70,39 @@ class _AdjustmentWorkPageState extends State<AdjustmentWorkPage> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _loadWorkReeds();
+  }
+
+  Future<void> _loadSearchState() async {
+    final prefs = await SharedPreferences.getInstance();
+    final savedQuery = prefs.getString(_prefSearchQueryKey);
+    final savedPresets = prefs.getStringList(_prefSearchPresetsKey);
+
+    if (!mounted) return;
+    setState(() {
+      if (savedQuery != null) {
+        _searchQuery = savedQuery;
+        _searchController.text = savedQuery;
+        _searchController.selection = TextSelection.fromPosition(
+          TextPosition(offset: _searchController.text.length),
+        );
+      }
+      if (savedPresets != null && savedPresets.isNotEmpty) {
+        _presetSearchWords = savedPresets;
+      }
+    });
+  }
+
+  void _updateSearchQuery(String val) {
+    setState(() => _searchQuery = val);
+    SharedPreferences.getInstance().then((prefs) {
+      prefs.setString(_prefSearchQueryKey, val);
+    });
+  }
+
+  void _saveSearchPresets() {
+    SharedPreferences.getInstance().then((prefs) {
+      prefs.setStringList(_prefSearchPresetsKey, _presetSearchWords);
+    });
   }
 
   Future<void> _loadWorkReeds() async {
@@ -316,7 +364,6 @@ class _AdjustmentWorkPageState extends State<AdjustmentWorkPage> {
     final totalLengthController = TextEditingController(text: totalLength);
     final memoController = TextEditingController();
 
-    // ★ ダイレクト登録時用のケーンタイトル入力用コントローラーを追加
     final shapedTitleController = TextEditingController(
       text: existingReed?.shapedTitle ?? 'Gonzalez 2026/04 (ダイレクト登録)'
     );
@@ -418,7 +465,6 @@ class _AdjustmentWorkPageState extends State<AdjustmentWorkPage> {
                       const SizedBox(height: 6),
                       Text('マーク表記: $previewId', style: TextStyle(fontSize: 12, color: Colors.amber.shade900, fontWeight: FontWeight.bold)),
                       const SizedBox(height: 12),
-                      // ★ ケーン情報（shapedTitle）を正しく入力・保持できるように修正
                       TextField(
                         controller: shapedTitleController,
                         decoration: const InputDecoration(
@@ -934,27 +980,21 @@ class _AdjustmentWorkPageState extends State<AdjustmentWorkPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                TextField(
+                ScopedSearchBar(
                   controller: _searchController,
-                  decoration: InputDecoration(
-                    hintText: 'テキスト検索 (例: 赤 AND ナイロン, NOT Chiarugi)',
-                    prefixIcon: const Icon(Icons.search, size: 20),
-                    suffixIcon: _searchQuery.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(Icons.clear, size: 18),
-                            onPressed: () {
-                              _searchController.clear();
-                              setState(() => _searchQuery = '');
-                            },
-                          )
-                        : null,
-                    isDense: true,
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                    filled: true,
-                    fillColor: Colors.white,
-                  ),
-                  onChanged: (val) {
-                    setState(() => _searchQuery = val);
+                  query: _searchQuery,
+                  hintText: 'テキスト検索 (例: 赤 AND ナイロン, NOT Chiarugi)',
+                  presetWords: _presetSearchWords,
+                  onQueryChanged: _updateSearchQuery,
+                  onAddPresetWord: (word) {
+                    if (!_presetSearchWords.contains(word)) {
+                      setState(() => _presetSearchWords.add(word));
+                      _saveSearchPresets();
+                    }
+                  },
+                  onRemovePresetWord: (word) {
+                    setState(() => _presetSearchWords.remove(word));
+                    _saveSearchPresets();
                   },
                 ),
                 const SizedBox(height: 10),
