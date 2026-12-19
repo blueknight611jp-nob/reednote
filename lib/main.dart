@@ -40,6 +40,12 @@ class MainRootPage extends StatefulWidget {
     state?.setPage(index);
   }
 
+  /// リード管理・調整ページのデータを再読み込みする
+  static void reloadWorkPage(BuildContext context) {
+    final state = context.findAncestorStateOfType<_MainRootPageState>() ?? _activeState;
+    state?.reloadWorkPage();
+  }
+
   /// 素材ストック管理の指定タブへジャンプし、対象IDをハイライトする
   static void jumpToStockTab(BuildContext context, int tabIndex, String targetId) {
     final state = context.findAncestorStateOfType<_MainRootPageState>() ?? _activeState;
@@ -52,6 +58,8 @@ class MainRootPage extends StatefulWidget {
 
 class _MainRootPageState extends State<MainRootPage> {
   int _currentIndex = 0; // 0: 削り・調整 (メイン), 1: 素材ストック管理
+  final GlobalKey<AdjustmentWorkPageState> _adjustmentWorkKey =
+      GlobalKey<AdjustmentWorkPageState>();
   final GlobalKey<MainStockNavigationPageState> _stockNavigationKey =
       GlobalKey<MainStockNavigationPageState>();
 
@@ -74,6 +82,19 @@ class _MainRootPageState extends State<MainRootPage> {
     setState(() {
       _currentIndex = index;
     });
+    _reloadPageData(index);
+  }
+
+  void reloadWorkPage() {
+    _adjustmentWorkKey.currentState?.reload();
+  }
+
+  void _reloadPageData(int index) {
+    if (index == 0) {
+      _adjustmentWorkKey.currentState?.reload();
+    } else if (index == 1) {
+      _stockNavigationKey.currentState?.reload();
+    }
   }
 
   void jumpToStockTab(int tabIndex, String targetId) {
@@ -81,6 +102,7 @@ class _MainRootPageState extends State<MainRootPage> {
       _currentIndex = 1; // 2. 素材ストック管理タブに切り替え
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _stockNavigationKey.currentState?.reload();
       _stockNavigationKey.currentState?.jumpAndHighlight(tabIndex, targetId);
     });
   }
@@ -91,16 +113,14 @@ class _MainRootPageState extends State<MainRootPage> {
       body: IndexedStack(
         index: _currentIndex,
         children: [
-          const AdjustmentWorkPage(),
+          AdjustmentWorkPage(key: _adjustmentWorkKey),
           MainStockNavigationPage(key: _stockNavigationKey),
         ],
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _currentIndex,
         onDestinationSelected: (index) {
-          setState(() {
-            _currentIndex = index;
-          });
+          setPage(index);
         },
         destinations: const [
           NavigationDestination(

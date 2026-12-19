@@ -20,10 +20,10 @@ class AdjustmentWorkPage extends StatefulWidget {
   });
 
   @override
-  State<AdjustmentWorkPage> createState() => _AdjustmentWorkPageState();
+  State<AdjustmentWorkPage> createState() => AdjustmentWorkPageState();
 }
 
-class _AdjustmentWorkPageState extends State<AdjustmentWorkPage> {
+class AdjustmentWorkPageState extends State<AdjustmentWorkPage> {
   static const String _prefSearchQueryKey = 'work_search_query';
   static const String _prefSearchPresetsKey = 'work_search_presets';
 
@@ -104,6 +104,8 @@ class _AdjustmentWorkPageState extends State<AdjustmentWorkPage> {
       prefs.setStringList(_prefSearchPresetsKey, _presetSearchWords);
     });
   }
+
+  Future<void> reload() => _loadWorkReeds();
 
   Future<void> _loadWorkReeds() async {
     final prefs = await SharedPreferences.getInstance();

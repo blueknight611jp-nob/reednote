@@ -8,8 +8,10 @@ import '../dialogs.dart';
 import '../utils/helpers.dart';
 import '../utils/reed_id_utils.dart';
 import '../utils/search_query_parser.dart';
+import '../utils/staple_reed_lookup.dart';
 import '../widgets/scoped_search_bar.dart';
 import '../main.dart'; // MainRootPage.switchPage 呼び出し用
+import 'reed_detail_page.dart';
 
 class MainStockNavigationPage extends StatefulWidget {
   const MainStockNavigationPage({super.key});
@@ -187,6 +189,8 @@ class MainStockNavigationPageState extends State<MainStockNavigationPage>
     return [];
   }
 
+  Future<void> reload() => _loadData();
+
   Future<void> _loadData() async {
     final prefs = await SharedPreferences.getInstance();
     await _loadWorkingReedIds();
@@ -239,6 +243,72 @@ class MainStockNavigationPageState extends State<MainStockNavigationPage>
         });
       }
     });
+  }
+
+  Future<void> _openLinkedReedFromStaple(StapleStock staple) async {
+    final prefs = await SharedPreferences.getInstance();
+    final workReeds = _safeDecodeList(
+      prefs,
+      'work_leads_data',
+      (json) => WorkReed.fromJson(json),
+    );
+    final tiedStocks = _safeDecodeList(
+      prefs,
+      'tied_stocks',
+      (json) => TiedStock.fromJson(json),
+    );
+
+    final match = StapleReedLookup.findLinkedReed(
+      staple: staple,
+      workReeds: workReeds,
+      tiedStocks: tiedStocks.isNotEmpty ? tiedStocks : _tiedStocks,
+    );
+
+    if (!mounted) return;
+
+    if (match.workReed != null) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => ReedDetailPage(
+            reed: match.workReed!,
+            onUpdated: (_) {
+              _loadData();
+              if (mounted) {
+                MainRootPage.reloadWorkPage(context);
+              }
+            },
+          ),
+        ),
+      );
+      if (mounted) {
+        await _loadData();
+        if (mounted) {
+          MainRootPage.reloadWorkPage(context);
+        }
+      }
+      return;
+    }
+
+    if (match.tiedStock != null) {
+      jumpAndHighlight(5, match.tiedStock!.id);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '「${staple.model} ${staple.length}mm (${staple.mark})」の糸巻き(Tied)タブへ移動しました',
+          ),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('このチューブに紐づくリードが見つかりませんでした'),
+        duration: Duration(seconds: 2),
+      ),
+    );
   }
 
   void _confirmAndSendToCutAndScrape(TiedStock tied) {
@@ -1260,87 +1330,104 @@ class MainStockNavigationPageState extends State<MainStockNavigationPage>
                       margin: const EdgeInsets.only(bottom: 12),
                       color: isHighlighted ? Colors.amber.shade100 : null,
                       elevation: isHighlighted ? 6 : 1,
-                      child: Padding(
-                        padding: const EdgeInsets.all(16.0),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Expanded(
-                                  child: Wrap(
-                                    crossAxisAlignment: WrapCrossAlignment.center,
-                                    spacing: 12,
-                                    runSpacing: 4,
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: isUnused ? null : () => _openLinkedReedFromStaple(item),
+                        child: Padding(
+                          padding: const EdgeInsets.all(16.0),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Expanded(
+                                    child: Wrap(
+                                      crossAxisAlignment: WrapCrossAlignment.center,
+                                      spacing: 12,
+                                      runSpacing: 4,
+                                      children: [
+                                        RichText(
+                                          text: TextSpan(
+                                            style: const TextStyle(color: Colors.black, fontSize: 16),
+                                            children: [
+                                              TextSpan(
+                                                text: '${item.model} ${item.length}mm ', 
+                                                style: TextStyle(fontSize: 18, color: Colors.grey.shade900),
+                                              ),
+                                              TextSpan(
+                                                text: item.mark, 
+                                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 22, color: Colors.deepOrange),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        Text(
+                                          '材質: ${item.material}${item.memo != null && item.memo!.isNotEmpty ? " | メモ: ${item.memo}" : ""}',
+                                          style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      RichText(
-                                        text: TextSpan(
-                                          style: const TextStyle(color: Colors.black, fontSize: 16),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: isUnused ? Colors.green.shade100 : Colors.orange.shade100,
+                                          borderRadius: BorderRadius.circular(4),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
                                           children: [
-                                            TextSpan(
-                                              text: '${item.model} ${item.length}mm ', 
-                                              style: TextStyle(fontSize: 18, color: Colors.grey.shade900),
+                                            Text(
+                                              item.status.label,
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                color: isUnused ? Colors.green.shade900 : Colors.orange.shade900,
+                                                fontWeight: FontWeight.bold,
+                                              ),
                                             ),
-                                            TextSpan(
-                                              text: item.mark, 
-                                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 22, color: Colors.deepOrange),
-                                            ),
+                                            if (!isUnused) ...[
+                                              const SizedBox(width: 4),
+                                              Icon(
+                                                Icons.open_in_new,
+                                                size: 13,
+                                                color: Colors.orange.shade900,
+                                              ),
+                                            ],
                                           ],
                                         ),
                                       ),
-                                      Text(
-                                        '材質: ${item.material}${item.memo != null && item.memo!.isNotEmpty ? " | メモ: ${item.memo}" : ""}',
-                                        style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+                                      IconButton(
+                                        icon: const Icon(Icons.edit_outlined, color: Colors.blueGrey),
+                                        tooltip: '編集',
+                                        onPressed: () => StockDialogs.showEditStapleDialog(
+                                          context: context,
+                                          staple: item,
+                                          existingModels: _getAllExistingModels(),
+                                          onSaved: () {
+                                            setState(() {});
+                                            _saveData();
+                                          },
+                                        ),
+                                      ),
+                                      IconButton(
+                                        icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
+                                        tooltip: '削除',
+                                        onPressed: () => _confirmDelete(() {
+                                          setState(() => stapleStocks.remove(item));
+                                          _saveData();
+                                        }),
                                       ),
                                     ],
                                   ),
-                                ),
-                                const SizedBox(width: 8),
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                      decoration: BoxDecoration(
-                                        color: isUnused ? Colors.green.shade100 : Colors.orange.shade100,
-                                        borderRadius: BorderRadius.circular(4),
-                                      ),
-                                      child: Text(
-                                        item.status.label,
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          color: isUnused ? Colors.green.shade900 : Colors.orange.shade900,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ),
-                                    IconButton(
-                                      icon: const Icon(Icons.edit_outlined, color: Colors.blueGrey),
-                                      tooltip: '編集',
-                                      onPressed: () => StockDialogs.showEditStapleDialog(
-                                        context: context,
-                                        staple: item,
-                                        existingModels: _getAllExistingModels(),
-                                        onSaved: () {
-                                          setState(() {});
-                                          _saveData();
-                                        },
-                                      ),
-                                    ),
-                                    IconButton(
-                                      icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
-                                      tooltip: '削除',
-                                      onPressed: () => _confirmDelete(() {
-                                        setState(() => stapleStocks.remove(item));
-                                        _saveData();
-                                      }),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ],
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     );
@@ -1469,7 +1556,9 @@ class MainStockNavigationPageState extends State<MainStockNavigationPage>
                     final item = sortedItems[i];
                     final bool isWorking = _workingReedIds.contains(item.id);
                     final bool isHighlighted = _highlightedId != null &&
-                        (item.id.contains(_highlightedId!) || item.shapedCode.contains(_highlightedId!));
+                        (item.id.contains(_highlightedId!) ||
+                         item.shapedCode.contains(_highlightedId!) ||
+                         item.stapleId == _highlightedId);
 
                     final staple = stapleStocks.firstWhere(
                       (s) => s.id == item.stapleId,
